@@ -1,267 +1,53 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Bangun APK CISA ber-hook. Tanpa root, tanpa HP tersambung."""
-import glob, json, lzma, math, os, re, shutil, subprocess, sys, urllib.request, zipfile
+name: Build CISA patched APK
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "URL APK/XAPK langsung (kosongkan untuk coba mirror otomatis)"
+        required: false
+        default: ""
+      offset:
+        description: "Jarak titik palsu dari sekolah, meter (0 = tepat di sekolah)"
+        required: false
+        default: "50"
+      swap:
+        description: "Tukar urutan koordinat (true/false)"
+        required: false
+        default: "false"
 
-PKG = "com.dinustek.ecuticilacap"
-CODE_SCHOOL, CODE_ALFAMART = "89Q5+4QP", "89P6+2WV"
-SWAP = os.environ.get("SWAP", "false").lower() == "true"
-OFFSET = float(os.environ.get("OFFSET", "50") or 50)
-ACC, TICK = 5.0, 1000
-GADGET_VER = "16.5.9"
-ALPHA = "23456789CFGHJMPQRVWX"
-UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
-def sh(*a, check=True):
-    p = subprocess.run(list(a), capture_output=True, text=True)
-    if check and p.returncode:
-        print(p.stdout, p.stderr); sys.exit("[!] gagal: " + " ".join(a))
-    return p.stdout.strip()
+      - name: Siapkan tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zipalign python3
+          sdkmanager "build-tools;34.0.0" > /dev/null
+          curl -sLo apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+          curl -sLo APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.3/APKEditor-1.4.3.jar
+          printf '#!/bin/bash\nexec java -jar %s/apktool.jar "$@"\n' "$PWD" | sudo tee /usr/local/bin/apktool > /dev/null
+          sudo chmod +x /usr/local/bin/apktool
+          echo "TOOLS_OK=1" >> $GITHUB_ENV
 
-def _pfx(lat, lng):
-    a, b = lat + 90.0, lng + 180.0
-    return ALPHA[int(a//20)] + ALPHA[int(b//20)] + ALPHA[int(a % 20)] + ALPHA[int(b % 20)]
+      - name: Build
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+          OFFSET: ${{ inputs.offset }}
+          SWAP: ${{ inputs.swap }}
+        run: python3 .github/workflows/patch_cisa.py
 
-def decode(code, ref):
-    full, lat, lng, res = _pfx(*ref) + code.replace("+", "").upper(), -90.0, -180.0, 20.0
-    for i in range(len(full)//2):
-        lat += ALPHA.index(full[2*i]) * res
-        lng += ALPHA.index(full[2*i+1]) * res
-        res /= 20.0
-    if len(full) % 2:
-        res /= 4.0; lat += ALPHA.index(full[-1]) * res; res *= 4.0
-    return lat + res/2.0, lng + res/2.0
-
-def meters(a, b):
-    R = 6371000.0
-    p1, p2 = math.radians(a[0]), math.radians(b[0])
-    h = math.sin((p2-p1)/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(math.radians(b[1]-a[1])/2)**2
-    return 2*R*math.asin(math.sqrt(h))
-
-REF = (-7.6618, 109.3594)
-school, alfamart = decode(CODE_SCHOOL, REF), decode(CODE_ALFAMART, REF)
-if SWAP:
-    school, alfamart = alfamart, school
-d = meters(school, alfamart) or 1.0
-f = min(1.0, OFFSET/d)
-LAT = school[0] + (alfamart[0]-school[0])*f
-LNG = school[1] + (alfamart[1]-school[1])*f
-print(f"[*] titik palsu {LAT:.6f},{LNG:.6f} ({meters((LAT,LNG),school):.0f} m dari sekolah)")
-
-JS = r"""
-Java.perform(function(){
-  var LAT=%f,LNG=%f,ACC=%f,TICK=%d;
-  var L=Java.use('android.location.Location'),C=Java.use('android.os.SystemClock');
-  function force(l){
-    try{l.mLatitude.value=LAT}catch(e){}
-    try{l.mLongitude.value=LNG}catch(e){}
-    try{l.mAccuracy.value=ACC}catch(e){}
-    try{l.mTime.value=Date.now()}catch(e){}
-    try{l.mElapsedRealtimeNanos.value=C.elapsedRealtimeNanos()}catch(e){}
-    try{l.mIsFromMockProvider.value=false}catch(e){}
-    try{l.mMock.value=false}catch(e){}
-    try{l.mProvider.value='gps'}catch(e){}
-    try{l.mSpeed.value=0.0}catch(e){}
-    try{l.mBearing.value=0.0}catch(e){}
-    try{l.mAltitude.value=14.0}catch(e){}
-    try{l.mVerticalAccuracyMeters.value=1.0}catch(e){}
-    try{l.mHasAccuracy=true}catch(e){}
-    try{l.mHasSpeed=true}catch(e){}
-    try{l.mHasAltitude=true}catch(e){}
-  }
-  L.$init.overload().implementation=function(){var r=this.$init();force(this);return r};
-  L.$init.overload('java.lang.String').implementation=function(p){var r=this.$init(p);force(this);return r};
-  L.$init.overload('android.location.Location').implementation=function(o){var r=this.$init(o);force(this);return r};
-  ['setLatitude','setLongitude','setAccuracy','setTime','setElapsedRealtimeNanos','setProvider',
-   'setSpeed','setBearing','setAltitude'].forEach(function(m){
-    try{L[m].overloads.forEach(function(o){
-      o.implementation=function(){var r=o.apply(this,arguments);force(this);return r};
-    })}catch(e){}
-  });
-  try{L.isFromMockProvider.overload().implementation=function(){force(this);return false}}catch(e){}
-  try{L.isMock.overload().implementation=function(){force(this);return false}}catch(e){}
-  try{L.getProvider.overload().implementation=function(){return 'gps'}}catch(e){}
-  try{L.getExtras.overload().implementation=function(){
-    var b=this.getExtras();try{if(b!==null)b.putBoolean('mockLocation',false)}catch(e){};return b;
-  }}catch(e){}
-  var M=Java.use('android.location.LocationManager'),ls=[];
-  try{M.isProviderEnabled.overload('java.lang.String').implementation=function(){return true}}catch(e){}
-  try{M.getProviders.overload('boolean').implementation=function(){
-    return Java.array('java.lang.String',['gps','network'])}}catch(e){}
-  try{M.getLastKnownLocation.overload('java.lang.String').implementation=function(p){
-    var l=this.getLastKnownLocation(p);
-    if(l===null){var n=L.$new('gps');force(n);return n}
-    force(l);return l;
-  }}catch(e){}
-  ['java.lang.String|long|float|android.location.LocationListener|android.os.Looper',
-   'java.lang.String|long|float|android.location.LocationListener'].forEach(function(s){
-    try{M.requestLocationUpdates.overload.apply(M.requestLocationUpdates,s.split('|')).implementation=function(){
-      var x=arguments[3];if(ls.indexOf(x)===-1)ls.push(x);
-      return this.requestLocationUpdates.apply(this,arguments);
-    }}catch(e){}
-  });
-  setInterval(function(){Java.perform(function(){
-    var l=L.$new('gps');force(l);
-    for(var i=0;i<ls.length;i++){try{ls[i].onLocationChanged(l)}catch(e){}}
-  })},TICK);
-  try{
-    var S=Java.use('android.provider.Settings$Secure');
-    S.getString.overload('android.content.ContentResolver','java.lang.String').implementation=function(c,n){
-      return n==='mock_location'?'0':this.getString(c,n)};
-    S.getInt.overload('android.content.ContentResolver','java.lang.String','int').implementation=function(c,n,d){
-      return n==='mock_location'?0:this.getInt(c,n,d)};
-  }catch(e){}
-  try{
-    var G=Java.use('android.location.GnssStatus');
-    G.getSatelliteCount.implementation=function(){return 11};
-    G.getUsedInFix.overload('int').implementation=function(){return true};
-    G.getCn0DbHz.overload('int').implementation=function(){return 31.0};
-  }catch(e){}
-  try{
-    Java.use('android.webkit.WebChromeClient').onGeolocationPermissionsShowPrompt
-      .overload('java.lang.String','android.webkit.GeolocationPermissions$Callback')
-      .implementation=function(o,cb){cb.invoke(o,true,false)};
-  }catch(e){}
-  var P='('+function(lat,lng,acc){
-    var pos={coords:{latitude:lat,longitude:lng,accuracy:acc,altitude:14,
-      altitudeAccuracy:1,heading:0,speed:0},timestamp:Date.now()};
-    if(navigator.geolocation){
-      navigator.geolocation.getCurrentPosition=function(ok){ok&&ok(pos)};
-      navigator.geolocation.watchPosition=function(ok){ok&&ok(pos);return 1};
-      navigator.geolocation.clearWatch=function(){};
-    }
-  }.toString()+')('+LAT+','+LNG+','+ACC+');';
-  function inject(w){try{w.evaluateJavascript(P,null)}catch(e){}}
-  try{
-    var WV=Java.use('android.webkit.WebView');
-    WV.loadUrl.overload('java.lang.String').implementation=function(u){
-      var r=this.loadUrl(u),s=this;setTimeout(function(){inject(s)},1200);return r};
-    WV.loadUrl.overload('java.lang.String','java.util.Map').implementation=function(u,h){
-      var r=this.loadUrl(u,h),s=this;setTimeout(function(){inject(s)},1200);return r};
-  }catch(e){}
-  console.log('[gadget] aktif');
-});
-""" % (LAT, LNG, ACC, TICK)
-
-def fetch(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=180) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f)
-    return os.path.getsize(dest)
-
-def resolve():
-    url = os.environ.get("APK_URL", "").strip()
-    if url:
-        print("[*] unduh dari APK_URL"); fetch(url, "src.apk"); return "src.apk"
-    if len(sys.argv) > 1 and sys.argv[1].endswith((".apk", ".xapk")):
-        shutil.copy(sys.argv[1], "src.apk"); return "src.apk"
-    for m in (f"https://d.apkpure.com/b/APK/{PKG}?version=latest",
-              f"https://d.apkpure.com/b/XAPK/{PKG}?version=latest",
-              f"https://d.apkpure.com/b/APK/{PKG}?versionCode=latest"):
-        try:
-            print("[*] coba", m)
-            if fetch(m, "src.apk") > 5_000_000:
-                return "src.apk"
-        except Exception as e:
-            print("    gagal:", e)
-    sys.exit("[!] semua mirror gagal. Isi input apk_url dengan link langsung.")
-
-def maybe_merge(path):
-    if not zipfile.is_zipfile(path):
-        return path
-    with zipfile.ZipFile(path) as z:
-        names = z.namelist()
-    if "AndroidManifest.xml" in names:
-        return path
-    if any(n.endswith(".apk") for n in names):
-        print("[*] XAPK terdeteksi, gabungkan split ...")
-        sh("java", "-jar", "APKEditor.jar", "m", "-i", path, "-o", "merged.apk")
-        return "merged.apk"
-    return path
-
-def main():
-    src = maybe_merge(resolve())
-    shutil.rmtree("work", ignore_errors=True); os.makedirs("work")
-
-    print("[*] decode ...")
-    if subprocess.run(["apktool", "d", "-f", "-o", "work/d", src], capture_output=True).returncode:
-        sh("apktool", "d", "-f", "-r", "-o", "work/d", src)
-    root = "work/d"
-
-    man_path = os.path.join(root, "AndroidManifest.xml")
-    man = open(man_path, encoding="utf-8").read()
-    m = re.search(r'package="([^"]+)"', man)
-    if not m or m.group(1) != PKG:
-        sys.exit(f"[!] paket tidak cocok: {m.group(1) if m else '?'}")
-    print("[*] paket terverifikasi:", m.group(1))
-
-    with zipfile.ZipFile(src) as z:
-        abis = sorted({n.split("/")[1] for n in z.namelist() if n.startswith("lib/") and n.count("/") >= 2})
-    abi = "arm64-v8a" if "arm64-v8a" in abis else (abis[0] if abis else "arm64-v8a")
-    print("[*] ABI:", abi)
-
-    FRIDA_ABI = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "armeabi": "arm",
-                 "x86_64": "x86_64", "x86": "x86"}
-    gabi = FRIDA_ABI.get(abi, abi)
-    url = (f"https://github.com/frida/frida/releases/download/{GADGET_VER}/"
-           f"frida-gadget-{GADGET_VER}-android-{gabi}.so.xz")
-    print(f"[*] unduh gadget ... ({abi} -> {gabi})")
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    gadget = lzma.decompress(urllib.request.urlopen(req, timeout=180).read())
-
-    libdir = os.path.join(root, "lib", abi)
-    os.makedirs(libdir, exist_ok=True)
-    open(os.path.join(libdir, "libgadget.so"), "wb").write(gadget)
-    open(os.path.join(libdir, "libhook.so"), "w").write(JS)
-    json.dump({"interaction": {"type": "script", "path": "libhook.so", "on_change": "reload"}},
-              open(os.path.join(libdir, "libgadget.config.so"), "w"))
-
-    am = re.search(r'<application[^>]*?android:name="([^"]+)"', man)
-    app_cls = am.group(1) if am else "id.venice.boot.App"
-    if not am:
-        man = man.replace("<application", f'<application android:name="{app_cls}"', 1)
-    if "android:extractNativeLibs" in man:
-        man = re.sub(r'android:extractNativeLibs="[^"]*"', 'android:extractNativeLibs="true"', man)
-    else:
-        man = man.replace("<application", '<application android:extractNativeLibs="true"', 1)
-    open(man_path, "w", encoding="utf-8").write(man)
-
-    load = ('    const-string v0, "libgadget"\n'
-            '    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V\n')
-    rel = app_cls.replace(".", "/") + ".smali"
-    target = next((os.path.join(d, rel) for d in glob.glob(os.path.join(root, "smali*"))
-                   if os.path.exists(os.path.join(d, rel))), None)
-    if not target:
-        target = os.path.join(root, "smali", rel)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        open(target, "w").write(
-            f".class public L{app_cls.replace('.', '/')};\n.super Landroid/app/Application;\n\n"
-            ".method public constructor <init>()V\n    .locals 0\n"
-            "    invoke-direct {p0}, Landroid/app/Application;-><init>()V\n    return-void\n.end method\n")
-    sm = open(target, encoding="utf-8").read()
-    sm = re.sub(r"(^\.method static constructor <clinit>\(\)V\s*\n)",
-                lambda x: x.group(1) + load, sm, count=1, flags=re.M)
-    if "<clinit>" not in sm:
-        sm += "\n.method static constructor <clinit>()V\n    .locals 1\n" + load + "    return-void\n.end method\n"
-    open(target, "w", encoding="utf-8").write(sm)
-
-    print("[*] rebuild ...")
-    sh("apktool", "b", "--use-aapt2", "-o", "work/u.apk", root)
-    if subprocess.run(["zipalign", "-P", "16", "-f", "4", "work/u.apk", "work/a.apk"],
-                      capture_output=True).returncode:
-        sh("zipalign", "-f", "4", "work/u.apk", "work/a.apk")
-
-    if not os.path.exists("ks.jks"):
-        sh("keytool", "-genkeypair", "-keystore", "ks.jks", "-storepass", "android",
-           "-alias", "k", "-keypass", "android", "-keyalg", "RSA", "-keysize", "2048",
-           "-validity", "10000", "-dname", "CN=CISA")
-
-    signer = glob.glob(os.path.join(os.environ.get("ANDROID_HOME", "/usr/lib/android-sdk"),
-                                    "build-tools", "*", "apksigner"))
-    signer = sorted(signer)[-1] if signer else shutil.which("apksigner")
-    sh(signer, "sign", "--ks", "ks.jks", "--ks-pass", "pass:android",
-       "--key-pass", "pass:android", "--out", "CISA_patched.apk", "work/a.apk")
-    print("[+] selesai: CISA_patched.apk")
-
-if __name__ == "__main__":
-    main()
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CISA_patched
+          path: CISA_patched.apk
+          retention-days: 7
