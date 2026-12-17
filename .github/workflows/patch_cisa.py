@@ -216,34 +216,73 @@ def main():
     json.dump({"interaction": {"type": "script", "path": "libhook.so", "on_change": "reload"}},
               open(os.path.join(libdir, "libgadget.config.so"), "w"))
 
-    am = re.search(r'<application[^>]*?android:name="([^"]+)"', man)
-    app_cls = am.group(1) if am else "id.venice.boot.App"
-    if not am:
-        man = man.replace("<application", f'<application android:name="{app_cls}"', 1)
+    # extractNativeLibs=true wajib: config & script gadget harus berupa file
+    # nyata di /data, bukan hanya terkompresi di dalam APK.
     if "android:extractNativeLibs" in man:
         man = re.sub(r'android:extractNativeLibs="[^"]*"', 'android:extractNativeLibs="true"', man)
     else:
         man = man.replace("<application", '<application android:extractNativeLibs="true"', 1)
     open(man_path, "w", encoding="utf-8").write(man)
 
-    load = ('    const-string v0, "libgadget"\n'
-            '    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V\n')
-    rel = app_cls.replace(".", "/") + ".smali"
+    # Titik muat gadget = activity launcher. JANGAN pernah membuat/mengubah kelas
+    # framework seperti android.app.Application — kelas itu milik boot classpath.
+    lm = re.search(
+        r'<activity\b[^>]*android:name="([^"]+)"[^>]*>(?:(?!</activity>).)*?'
+        r'android\.intent\.action\.MAIN', man, re.S)
+    act = lm.group(1) if lm else PKG + ".MainActivity"
+    if act.startswith("."):
+        act = PKG + act
+    elif "." not in act:
+        act = PKG + "." + act
+    print(f"[*] titik muat gadget: {act}")
+
+    rel = act.replace(".", "/") + ".smali"
     target = next((os.path.join(d, rel) for d in glob.glob(os.path.join(root, "smali*"))
                    if os.path.exists(os.path.join(d, rel))), None)
     if not target:
-        target = os.path.join(root, "smali", rel)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        open(target, "w").write(
-            f".class public L{app_cls.replace('.', '/')};\n.super Landroid/app/Application;\n\n"
-            ".method public constructor <init>()V\n    .locals 0\n"
-            "    invoke-direct {p0}, Landroid/app/Application;-><init>()V\n    return-void\n.end method\n")
+        sys.exit(f"[!] smali activity launcher tidak ditemukan: {act}")
+
+    cls = act.replace(".", "/")
+    # Method bantu dengan try/catch: gadget gagal memuat TIDAK boleh membuat app crash.
+    helper = (
+        "\n.method private static loadGadget()V\n"
+        "    .locals 3\n"
+        "    :try_start\n"
+        "    const-string v0, \"libgadget\"\n"
+        "    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V\n"
+        "    :try_end\n"
+        "    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :catch\n"
+        "    :catch\n"
+        "    move-exception v0\n"
+        "    const-string v1, \"CISA\"\n"
+        "    const-string v2, \"gadget gagal dimuat\"\n"
+        "    invoke-static {v1, v2, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I\n"
+        "    return-void\n"
+        ".end method\n"
+    )
+    call = f"    invoke-static {{}}, L{cls};->loadGadget()V\n"
+
     sm = open(target, encoding="utf-8").read()
-    sm = re.sub(r"(^\.method static constructor <clinit>\(\)V\s*\n)",
-                lambda x: x.group(1) + load, sm, count=1, flags=re.M)
-    if "<clinit>" not in sm:
-        sm += "\n.method static constructor <clinit>()V\n    .locals 1\n" + load + "    return-void\n.end method\n"
-    open(target, "w", encoding="utf-8").write(sm)
+    if "loadGadget" not in sm:
+        lines = sm.splitlines(keepends=True)
+        out, in_cl, done = [], False, False
+        for ln in lines:
+            out.append(ln)
+            if not in_cl and ln.startswith(".method") and "<clinit>" in ln:
+                in_cl = True
+            elif in_cl and not done and re.match(r"\s*\.(locals|registers) \d+", ln):
+                out.append(call)
+                done = True
+                in_cl = False
+            elif in_cl and ln.startswith(".end method"):
+                in_cl = False
+        sm = "".join(out)
+        if not done:
+            sm += (f"\n.method static constructor <clinit>()V\n    .locals 0\n"
+                   f"{call}    return-void\n.end method\n")
+        sm += helper
+        open(target, "w", encoding="utf-8").write(sm)
+        print(f"[*] injeksi loadLibrary di <clinit> {act}")
 
     print("[*] rebuild ...")
     sh("apktool", "b", "--use-aapt2", "-o", "work/u.apk", root)
