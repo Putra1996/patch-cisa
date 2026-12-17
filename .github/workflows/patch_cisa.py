@@ -200,9 +200,12 @@ def main():
     abi = "arm64-v8a" if "arm64-v8a" in abis else (abis[0] if abis else "arm64-v8a")
     print("[*] ABI:", abi)
 
+    FRIDA_ABI = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "armeabi": "arm",
+                 "x86_64": "x86_64", "x86": "x86"}
+    gabi = FRIDA_ABI.get(abi, abi)
     url = (f"https://github.com/frida/frida/releases/download/{GADGET_VER}/"
-           f"frida-gadget-{GADGET_VER}-android-{abi}.so.xz")
-    print("[*] unduh gadget ...")
+           f"frida-gadget-{GADGET_VER}-android-{gabi}.so.xz")
+    print(f"[*] unduh gadget ... ({abi} -> {gabi})")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     gadget = lzma.decompress(urllib.request.urlopen(req, timeout=180).read())
 
