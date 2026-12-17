@@ -42,7 +42,7 @@ jobs:
           APK_URL: ${{ inputs.apk_url }}
           OFFSET: ${{ inputs.offset }}
           SWAP: ${{ inputs.swap }}
-        run: python3 patch_cisa.py
+        run: python3 .github/workflows/patch_cisa.py
 
       - uses: actions/upload-artifact@v4
         with:
