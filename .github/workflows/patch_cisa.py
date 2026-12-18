@@ -248,7 +248,7 @@ def main():
         "\n.method private static loadGadget()V\n"
         "    .locals 3\n"
         "    :try_start\n"
-        "    const-string v0, \"libgadget\"\n"
+        "    const-string v0, \"gadget\"\n"
         "    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V\n"
         "    :try_end\n"
         "    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :catch\n"
@@ -286,9 +286,13 @@ def main():
 
     print("[*] rebuild ...")
     sh("apktool", "b", "--use-aapt2", "-o", "work/u.apk", root)
+    # Page-align .so: build-tools 34 memakai -p (16KB), versi lama -P 16, cadangan -f 4.
+    # Tanpa ini .so STORED jadi misaligned -> crash native saat app dibuka.
     if subprocess.run(["zipalign", "-P", "16", "-f", "4", "work/u.apk", "work/a.apk"],
                       capture_output=True).returncode:
-        sh("zipalign", "-f", "4", "work/u.apk", "work/a.apk")
+        if subprocess.run(["zipalign", "-p", "-f", "4", "work/u.apk", "work/a.apk"],
+                          capture_output=True).returncode:
+            sh("zipalign", "-f", "4", "work/u.apk", "work/a.apk")
 
     if not os.path.exists("ks.jks"):
         sh("keytool", "-genkeypair", "-keystore", "ks.jks", "-storepass", "android",
