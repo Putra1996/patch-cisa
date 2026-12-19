@@ -49,98 +49,121 @@ LNG = school[1] + (alfamart[1]-school[1])*f
 print(f"[*] titik palsu {LAT:.6f},{LNG:.6f} ({meters((LAT,LNG),school):.0f} m dari sekolah)")
 
 JS = r"""
-Java.perform(function(){
+setTimeout(function(){Java.perform(function(){
   var LAT=%f,LNG=%f,ACC=%f,TICK=%d;
-  var L=Java.use('android.location.Location'),C=Java.use('android.os.SystemClock');
-  function force(l){
-    try{l.mLatitude.value=LAT}catch(e){}
-    try{l.mLongitude.value=LNG}catch(e){}
-    try{l.mAccuracy.value=ACC}catch(e){}
-    try{l.mTime.value=Date.now()}catch(e){}
-    try{l.mElapsedRealtimeNanos.value=C.elapsedRealtimeNanos()}catch(e){}
-    try{l.mIsFromMockProvider.value=false}catch(e){}
-    try{l.mMock.value=false}catch(e){}
-    try{l.mProvider.value='gps'}catch(e){}
-    try{l.mSpeed.value=0.0}catch(e){}
-    try{l.mBearing.value=0.0}catch(e){}
-    try{l.mAltitude.value=14.0}catch(e){}
-    try{l.mVerticalAccuracyMeters.value=1.0}catch(e){}
-    try{l.mHasAccuracy=true}catch(e){}
-    try{l.mHasSpeed=true}catch(e){}
-    try{l.mHasAltitude=true}catch(e){}
+  var C;
+  function fake(l){
+    try{l.setLatitude(LAT)}catch(e){}
+    try{l.setLongitude(LNG)}catch(e){}
+    try{l.setAccuracy(ACC)}catch(e){}
+    try{l.setTime(Date.now())}catch(e){}
+    try{l.setElapsedRealtimeNanos(C.elapsedRealtimeNanos())}catch(e){}
+    try{l.setProvider('gps')}catch(e){}
+    try{l.setSpeed(0.0)}catch(e){}
+    try{l.setBearing(0.0)}catch(e){}
+    try{l.setAltitude(14.0)}catch(e){}
   }
-  L.$init.overload().implementation=function(){var r=this.$init();force(this);return r};
-  L.$init.overload('java.lang.String').implementation=function(p){var r=this.$init(p);force(this);return r};
-  L.$init.overload('android.location.Location').implementation=function(o){var r=this.$init(o);force(this);return r};
-  ['setLatitude','setLongitude','setAccuracy','setTime','setElapsedRealtimeNanos','setProvider',
-   'setSpeed','setBearing','setAltitude'].forEach(function(m){
-    try{L[m].overloads.forEach(function(o){
-      o.implementation=function(){var r=o.apply(this,arguments);force(this);return r};
+  try{
+    var L=Java.use('android.location.Location');
+    C=Java.use('android.os.SystemClock');
+    try{L.$init.overloads.forEach(function(o){
+      o.implementation=function(){var r=o.apply(this,arguments);fake(this);return r};
     })}catch(e){}
-  });
-  try{L.isFromMockProvider.overload().implementation=function(){force(this);return false}}catch(e){}
-  try{L.isMock.overload().implementation=function(){force(this);return false}}catch(e){}
-  try{L.getProvider.overload().implementation=function(){return 'gps'}}catch(e){}
-  try{L.getExtras.overload().implementation=function(){
-    var b=this.getExtras();try{if(b!==null)b.putBoolean('mockLocation',false)}catch(e){};return b;
-  }}catch(e){}
-  var M=Java.use('android.location.LocationManager'),ls=[];
-  try{M.isProviderEnabled.overload('java.lang.String').implementation=function(){return true}}catch(e){}
-  try{M.getProviders.overload('boolean').implementation=function(){
-    return Java.array('java.lang.String',['gps','network'])}}catch(e){}
-  try{M.getLastKnownLocation.overload('java.lang.String').implementation=function(p){
-    var l=this.getLastKnownLocation(p);
-    if(l===null){var n=L.$new('gps');force(n);return n}
-    force(l);return l;
-  }}catch(e){}
-  ['java.lang.String|long|float|android.location.LocationListener|android.os.Looper',
-   'java.lang.String|long|float|android.location.LocationListener'].forEach(function(s){
-    try{M.requestLocationUpdates.overload.apply(M.requestLocationUpdates,s.split('|')).implementation=function(){
-      var x=arguments[3];if(ls.indexOf(x)===-1)ls.push(x);
-      return this.requestLocationUpdates.apply(this,arguments);
+    var SET={setLatitude:LAT,setLongitude:LNG,setAccuracy:ACC,setProvider:'gps',
+             setSpeed:0.0,setBearing:0.0,setAltitude:14.0};
+    Object.keys(SET).forEach(function(k){
+      try{L[k].overloads.forEach(function(o){
+        o.implementation=function(){
+          var a=[];for(var i=0;i<arguments.length;i++)a[i]=arguments[i];
+          a[0]=SET[k];return o.apply(this,a)};
+      })}catch(e){}
+    });
+    try{L.setTime.overloads.forEach(function(o){
+      o.implementation=function(){return o.apply(this,[Date.now()])}})}catch(e){}
+    try{L.setElapsedRealtimeNanos.overloads.forEach(function(o){
+      o.implementation=function(){return o.apply(this,[C.elapsedRealtimeNanos()])}})}catch(e){}
+    var GET={getLatitude:LAT,getLongitude:LNG,getAccuracy:ACC,getSpeed:0.0,
+             getBearing:0.0,getAltitude:14.0};
+    Object.keys(GET).forEach(function(k){
+      try{L[k].overload().implementation=function(){return GET[k]}}catch(e){}
+    });
+    try{L.getProvider.overload().implementation=function(){return 'gps'}}catch(e){}
+    try{L.getTime.overload().implementation=function(){return Date.now()}}catch(e){}
+    try{L.getElapsedRealtimeNanos.overload().implementation=function(){return C.elapsedRealtimeNanos()}}catch(e){}
+    try{L.isFromMockProvider.overload().implementation=function(){return false}}catch(e){}
+    try{L.isMock.overload().implementation=function(){return false}}catch(e){}
+    try{L.getExtras.overload().implementation=function(){
+      var b=this.getExtras();
+      try{if(b!==null)b.putBoolean('mockLocation',false)}catch(e){}
+      return b;
     }}catch(e){}
-  });
-  setInterval(function(){Java.perform(function(){
-    var l=L.$new('gps');force(l);
-    for(var i=0;i<ls.length;i++){try{ls[i].onLocationChanged(l)}catch(e){}}
-  })},TICK);
-  try{
-    var S=Java.use('android.provider.Settings$Secure');
-    S.getString.overload('android.content.ContentResolver','java.lang.String').implementation=function(c,n){
-      return n==='mock_location'?'0':this.getString(c,n)};
-    S.getInt.overload('android.content.ContentResolver','java.lang.String','int').implementation=function(c,n,d){
-      return n==='mock_location'?0:this.getInt(c,n,d)};
-  }catch(e){}
-  try{
-    var G=Java.use('android.location.GnssStatus');
-    G.getSatelliteCount.implementation=function(){return 11};
-    G.getUsedInFix.overload('int').implementation=function(){return true};
-    G.getCn0DbHz.overload('int').implementation=function(){return 31.0};
-  }catch(e){}
-  try{
-    Java.use('android.webkit.WebChromeClient').onGeolocationPermissionsShowPrompt
-      .overload('java.lang.String','android.webkit.GeolocationPermissions$Callback')
-      .implementation=function(o,cb){cb.invoke(o,true,false)};
-  }catch(e){}
-  var P='('+function(lat,lng,acc){
-    var pos={coords:{latitude:lat,longitude:lng,accuracy:acc,altitude:14,
-      altitudeAccuracy:1,heading:0,speed:0},timestamp:Date.now()};
-    if(navigator.geolocation){
-      navigator.geolocation.getCurrentPosition=function(ok){ok&&ok(pos)};
-      navigator.geolocation.watchPosition=function(ok){ok&&ok(pos);return 1};
-      navigator.geolocation.clearWatch=function(){};
-    }
-  }.toString()+')('+LAT+','+LNG+','+ACC+');';
-  function inject(w){try{w.evaluateJavascript(P,null)}catch(e){}}
-  try{
-    var WV=Java.use('android.webkit.WebView');
-    WV.loadUrl.overload('java.lang.String').implementation=function(u){
-      var r=this.loadUrl(u),s=this;setTimeout(function(){inject(s)},1200);return r};
-    WV.loadUrl.overload('java.lang.String','java.util.Map').implementation=function(u,h){
-      var r=this.loadUrl(u,h),s=this;setTimeout(function(){inject(s)},1200);return r};
-  }catch(e){}
-  console.log('[gadget] aktif');
-});
+    var M=Java.use('android.location.LocationManager');
+    var ls=[];
+    try{M.isProviderEnabled.overload('java.lang.String').implementation=function(){return true}}catch(e){}
+    try{M.getProviders.overload('boolean').implementation=function(){
+      return Java.array('java.lang.String',['gps','network'])}}catch(e){}
+    try{M.getLastKnownLocation.overload('java.lang.String').implementation=function(p){
+      var l=this.getLastKnownLocation(p);
+      if(l===null){var n=L.$new('gps');fake(n);return n}
+      fake(l);return l;
+    }}catch(e){}
+    var LST=['java.lang.String|long|float|android.location.LocationListener|android.os.Looper',
+             'java.lang.String|long|float|android.location.LocationListener'];
+    LST.forEach(function(s){
+      ['requestLocationUpdates','requestSingleUpdate'].forEach(function(meth){
+        try{M[meth].overload.apply(M[meth],s.split('|')).implementation=function(){
+          var x=arguments[3];
+          if(x&&ls.indexOf(x)===-1)ls.push(x);
+          return this[meth].apply(this,arguments);
+        }}catch(e){}
+      });
+    });
+    setInterval(function(){Java.perform(function(){
+      try{
+        var l=L.$new('gps');fake(l);
+        for(var i=0;i<ls.length;i++){try{ls[i].onLocationChanged(l)}catch(e){}}
+      }catch(e){}
+    })},TICK);
+    try{
+      var S=Java.use('android.provider.Settings$Secure');
+      S.getString.overload('android.content.ContentResolver','java.lang.String').implementation=function(c,n){
+        return n==='mock_location'?'0':this.getString(c,n);
+      };
+      S.getInt.overload('android.content.ContentResolver','java.lang.String','int').implementation=function(c,n,d){
+        return n==='mock_location'?0:this.getInt(c,n,d);
+      };
+    }catch(e){}
+    try{
+      var G=Java.use('android.location.GnssStatus');
+      try{G.getSatelliteCount.overloads.forEach(function(o){o.implementation=function(){return 11}})}catch(e){}
+      try{G.getUsedInFix.overloads.forEach(function(o){o.implementation=function(){return true}})}catch(e){}
+      try{G.getCn0DbHz.overloads.forEach(function(o){o.implementation=function(){return 31.0}})}catch(e){}
+    }catch(e){}
+    try{
+      Java.use('android.webkit.WebChromeClient').onGeolocationPermissionsShowPrompt
+        .overload('java.lang.String','android.webkit.GeolocationPermissions$Callback')
+        .implementation=function(o,cb){cb.invoke(o,true,false)};
+    }catch(e){}
+    var P='('+function(lat,lng,acc){
+      var pos={coords:{latitude:lat,longitude:lng,accuracy:acc,altitude:14,
+        altitudeAccuracy:1,heading:0,speed:0},timestamp:Date.now()};
+      if(navigator.geolocation){
+        navigator.geolocation.getCurrentPosition=function(ok){ok&&ok(pos)};
+        navigator.geolocation.watchPosition=function(ok){ok&&ok(pos);return 1};
+        navigator.geolocation.clearWatch=function(){};
+      }
+    }.toString()+')('+LAT+','+LNG+','+ACC+');';
+    function inject(w){try{w.evaluateJavascript(P,null)}catch(e){}}
+    try{
+      var WV=Java.use('android.webkit.WebView');
+      WV.loadUrl.overload('java.lang.String').implementation=function(u){
+        var r=this.loadUrl(u),s=this;setTimeout(function(){inject(s)},1200);return r};
+      WV.loadUrl.overload('java.lang.String','java.util.Map').implementation=function(u,h){
+        var r=this.loadUrl(u,h),s=this;setTimeout(function(){inject(s)},1200);return r};
+    }catch(e){}
+    console.log('[gadget] aktif');
+  }catch(e){console.log('gadget err:'+e)}
+})},400);
 """ % (LAT, LNG, ACC, TICK)
 
 def fetch(url, dest):
