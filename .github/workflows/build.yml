@@ -42,9 +42,9 @@ jobs:
 
       - name: Build
         env:
-          APK_URL: ${{ inputs.apk_url }}
-          OFFSET: ${{ inputs.offset }}
-          SWAP: ${{ inputs.swap }}
+          APK_URL: ${{ github.event.client_payload.apk_url || inputs.apk_url }}
+          OFFSET: ${{ github.event.client_payload.offset || inputs.offset }}
+          SWAP: ${{ github.event.client_payload.swap || inputs.swap }}
         run: python3 .github/workflows/patch_cisa.py
 
       - uses: actions/upload-artifact@v4
