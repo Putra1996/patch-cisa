@@ -8,7 +8,7 @@ CODE_SCHOOL, CODE_ALFAMART = "89Q5+4QP", "89P6+2WV"
 SWAP = os.environ.get("SWAP", "false").lower() == "true"
 OFFSET = float(os.environ.get("OFFSET", "50") or 50)
 ACC, TICK = 5.0, 1000
-GADGET_VER = "16.5.9"
+GADGET_VER = "17.32.1"
 ALPHA = "23456789CFGHJMPQRVWX"
 UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
 
