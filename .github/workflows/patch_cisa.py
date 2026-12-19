@@ -252,6 +252,7 @@ def main():
         "    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V\n"
         "    :try_end\n"
         "    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :catch\n"
+        "    return-void\n"
         "    :catch\n"
         "    move-exception v0\n"
         "    const-string v1, \"CISA\"\n"
