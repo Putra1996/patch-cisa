@@ -14,6 +14,7 @@ on:
         description: "Tukar urutan koordinat (true/false)"
         required: false
         default: "false"
+  repository_dispatch:
 
 jobs:
   build:
